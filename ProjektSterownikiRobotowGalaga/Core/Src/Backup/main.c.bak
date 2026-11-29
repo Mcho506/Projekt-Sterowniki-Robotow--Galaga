@@ -14,6 +14,7 @@
 #include "ltdc.h"
 #include "mbedtls.h"
 #include "spi.h"
+#include "tim.h"
 #include "usart.h"
 #include "gpio.h"
 #include "fmc.h"
@@ -22,6 +23,8 @@
 /* USER CODE BEGIN Includes */
 #include "stm32f429i_discovery_lcd.h"
 #include "stm32f429i_discovery_sdram.h"
+#include "stm32f429i_discovery_gyroscope.h"
+#include <stdio.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -30,6 +33,10 @@
 #define HAL_LTDC_MODULE_ENABLED
 #define HAL_SDRAM_MODULE_ENABLED
 #define HAL_SPI_MODULE_ENABLED
+
+#define STATEK_WIDTH  100
+#define STATEK_HEIGHT 100
+#define SCREEN_WIDTH 240
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -45,7 +52,18 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
+int DisplayFlag = 0;
+int LayerSet = 0;
+float pomiary_zyro[3];
+float os_x = 0;
+float os_y = 0;
+char napis[30];
 
+float kat_x = 0;
+float kat_y = 0;
+
+float statek_x = 120;
+float statek_y = 260;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -97,34 +115,32 @@ int main(void)
   MX_LTDC_Init();
   MX_SPI5_Init();
   MX_MBEDTLS_Init();
+  MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
   BSP_SDRAM_Init();
 
-    /* 2. Inicjalizacja wyświetlacza LCD (konfiguruje ILI9341 przez SPI5 oraz LTDC) */
-    BSP_LCD_Init();
+  // 2. Inicjalizacja wyświetlacza LCD
+  BSP_LCD_Init();
 
-    /* 3. Konfiguracja warstwy 1 (pierwszoplanowej) */
-    BSP_LCD_LayerDefaultInit(LCD_FOREGROUND_LAYER, LCD_FRAME_BUFFER);
-    BSP_LCD_SelectLayer(LCD_FOREGROUND_LAYER);
+  // 3. Konfiguracja warstwy 1
+  BSP_LCD_LayerDefaultInit(LCD_FOREGROUND_LAYER, LCD_FRAME_BUFFER);
+  BSP_LCD_SelectLayer(LCD_FOREGROUND_LAYER);
 
-    /* 4. Wyłączenie nieużywanej warstwy tła, aby nie przesłaniała obrazu */
-    BSP_LCD_SetLayerVisible(LCD_BACKGROUND_LAYER, DISABLE);
-    BSP_LCD_SetLayerVisible(LCD_FOREGROUND_LAYER, ENABLE);
-
-    /* 5. Ustawienie czcionki i kolorów (BEZ TEGO TEKST SIĘ NIE POJAWI) */
-    BSP_LCD_SetBackColor(LCD_COLOR_WHITE);
-    BSP_LCD_SetTextColor(LCD_COLOR_BLACK);
-
-    /* 6. Włączenie podświetlenia i wyczyszczenie ekranu */
-    BSP_LCD_DisplayOn();
-    BSP_LCD_Clear(LCD_COLOR_WHITE);
+  // 4. Wyłączenie nieużywanej warstwy tła
+  BSP_LCD_SetLayerVisible(LCD_BACKGROUND_LAYER, DISABLE);
+  BSP_LCD_SetLayerVisible(LCD_FOREGROUND_LAYER, ENABLE);
 
 
-    BSP_LCD_SetTextColor(LCD_COLOR_DARKGRAY);
-    BSP_LCD_DisplayStringAtLine(1, (uint8_t*)"Tottenham");
-    BSP_LCD_DisplayStringAtLine(2, (uint8_t*)" > ");
-    BSP_LCD_DisplayStringAtLine(3, (uint8_t*)"Chelsea");
 
+  // 6. Włączenie podświetlenia i wyczyszczenie ekranu
+  BSP_LCD_DisplayOn();
+  BSP_LCD_Clear(LCD_COLOR_BLACK);
+
+  // 5. Ustawienie czcionki i kolorów
+  BSP_LCD_SetBackColor(LCD_COLOR_BLACK);
+  BSP_LCD_SetTextColor(LCD_COLOR_WHITE);
+
+  BSP_GYRO_Init();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -134,8 +150,69 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+	BSP_GYRO_GetXYZ(pomiary_zyro);
 
-      HAL_Delay(1000);
+
+
+	// Przeliczenie z milistopni na stopnie
+	os_x = pomiary_zyro[0] / 1000;
+	os_y = pomiary_zyro[1] / 1000;
+
+	// Wyzerowanie malych wartosci
+	if (os_x > -6.0 && os_x < 6.0) {
+	  os_x = 0;
+	}
+	if (os_y > -6.0 && os_y < 6.0) {
+	  os_y = 0;
+	}
+
+	// Obliczanie kata wychylenia plytki HAL_Delay(50ms) czyli 1/20 sekundy
+	kat_x = kat_x + (os_x / 20.0);
+	kat_y = kat_y + (os_y / 20.0);
+
+	if (kat_y > 5.0 || kat_y < -5.0) {
+		statek_x = statek_x + (kat_y / 7.0);
+	}
+	if (kat_x > 5.0 || kat_x < -5.0) {
+		statek_y = statek_y + (kat_x / 7.0);
+	}
+
+	// Wyswietlenie na ekranie
+	sprintf(napis, "zyro X: %.1f    ", os_x);
+	BSP_LCD_DisplayStringAtLine(1, (uint8_t*)napis);
+
+	sprintf(napis, "zyro Y: %.1f    ", os_y);
+	BSP_LCD_DisplayStringAtLine(2, (uint8_t*)napis);
+
+	sprintf(napis, "kat X: %.1f    ", kat_x);
+	BSP_LCD_DisplayStringAtLine(3, (uint8_t*)napis);
+
+	sprintf(napis, "kat Y: %.1f    ", kat_y);
+	BSP_LCD_DisplayStringAtLine(4, (uint8_t*)napis);
+
+	sprintf(napis, "Statek X:%.1f    ", statek_x);
+	BSP_LCD_DisplayStringAtLine(6, (uint8_t*)napis);
+
+	sprintf(napis, "Statek Y:%.1f    ", statek_y);
+	BSP_LCD_DisplayStringAtLine(7, (uint8_t*)napis);
+  fuck();
+  Draw_Statek(200, 200);
+	HAL_Delay(50);
+	if (DisplayFlag == 1) {
+		DisplayFlag = 0;
+		switch (LayerSet) {
+		case 0:
+			BSP_LCD_SetLayerVisible(LCD_BACKGROUND_LAYER, DISABLE);
+			BSP_LCD_SetLayerVisible(LCD_FOREGROUND_LAYER, ENABLE);
+			LayerSet = 1;
+			break;
+		case 1:
+    		BSP_LCD_SetLayerVisible(LCD_FOREGROUND_LAYER, DISABLE);
+    		BSP_LCD_SetLayerVisible(LCD_BACKGROUND_LAYER, ENABLE);
+    		LayerSet = 0;
+    		break;
+		}
+    }
     }
 
   /* USER CODE END 3 */
@@ -195,6 +272,39 @@ void SystemClock_Config(void)
 
 /* USER CODE BEGIN 4 */
 
+
+// Funkcja pomocnicza konwertująca RGB888 (3 bajty) na RGB565 (16 bitów)
+
+
+void Draw_Statek(uint16_t startX, uint16_t startY) {
+    const uint8_t *rawBytes = (const uint8_t *)image_data_Statek;
+    uint8_t *frameBuffer = (uint8_t *)hltdc.LayerCfg[LCD_FOREGROUND_LAYER].FBStartAdress;
+    uint32_t srcIndex = 0;
+
+    for (uint16_t y = 0; y < STATEK_HEIGHT; y++) {
+        for (uint16_t x = 0; x < STATEK_WIDTH; x++) {
+            uint8_t b = rawBytes[srcIndex++];
+            uint8_t g = rawBytes[srcIndex++];
+            uint8_t r = rawBytes[srcIndex++];
+
+            // Pomijamy czarne tło (0, 0, 0)
+            if (r != 0 || g != 0 || b != 0) {
+                // Adres w RGB888 to 3 bajty na piksel (kolejność w pamięci LTDC: B, G, R)
+                uint32_t dstIndex = 3 * ((startY + y) * SCREEN_WIDTH + (startX + x));
+                frameBuffer[dstIndex]     = b;
+                frameBuffer[dstIndex + 1] = g;
+                frameBuffer[dstIndex + 2] = r;
+            }
+        }
+    }
+}
+void fuck() {
+  // This function is intentionally left empty
+  BSP_LCD_DrawPixel(100, 100, LCD_COLOR_RED);
+  BSP_LCD_DrawPixel(200, 200, LCD_COLOR_GREEN);
+  BSP_LCD_DrawPixel(300, 300, LCD_COLOR_BLUE);
+}
+
 /* USER CODE END 4 */
 
 /**
@@ -208,7 +318,9 @@ void SystemClock_Config(void)
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
   /* USER CODE BEGIN Callback 0 */
-
+	if (htim->Instance == TIM2) {
+		DisplayFlag = 1;
+	}
   /* USER CODE END Callback 0 */
   if (htim->Instance == TIM6)
   {

@@ -14,6 +14,7 @@
 #include "ltdc.h"
 #include "mbedtls.h"
 #include "spi.h"
+#include "tim.h"
 #include "usart.h"
 #include "gpio.h"
 #include "fmc.h"
@@ -32,6 +33,14 @@
 #define HAL_LTDC_MODULE_ENABLED
 #define HAL_SDRAM_MODULE_ENABLED
 #define HAL_SPI_MODULE_ENABLED
+
+#define LAYER_SIZE_BYTES  (240 * 320 * 4)
+#define LAYER_0_ADDRESS   LCD_FRAME_BUFFER
+#define LAYER_1_ADDRESS   (LCD_FRAME_BUFFER + LAYER_SIZE_BYTES)
+
+#define STATEK_WIDTH  25
+#define STATEK_HEIGHT 30
+#define SCREEN_WIDTH 240
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -47,6 +56,11 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
+float freq = 25.0;
+
+int DisplayFlag = 0;
+int LayerSet = 0;
+
 float pomiary_zyro[3];
 float os_x = 0;
 float os_y = 0;
@@ -79,7 +93,8 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-
+	uint16_t old_x = (uint16_t)statek_x;
+	uint16_t old_y = (uint16_t)statek_y;
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -108,31 +123,35 @@ int main(void)
   MX_LTDC_Init();
   MX_SPI5_Init();
   MX_MBEDTLS_Init();
+  MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
   BSP_SDRAM_Init();
 
-  // 2. Inicjalizacja wyświetlacza LCD
+  // Inicjalizacja wyświetlacza LCD
   BSP_LCD_Init();
 
-  // 3. Konfiguracja warstwy 1
-  BSP_LCD_LayerDefaultInit(LCD_FOREGROUND_LAYER, LCD_FRAME_BUFFER);
-  BSP_LCD_SelectLayer(LCD_FOREGROUND_LAYER);
-
-  // 4. Wyłączenie nieużywanej warstwy tła
-  BSP_LCD_SetLayerVisible(LCD_BACKGROUND_LAYER, DISABLE);
-  BSP_LCD_SetLayerVisible(LCD_FOREGROUND_LAYER, ENABLE);
-
-
-
-  // 6. Włączenie podświetlenia i wyczyszczenie ekranu
-  BSP_LCD_DisplayOn();
+  // Konfiguracja warstwy dolnej
+  BSP_LCD_LayerDefaultInit(LCD_BACKGROUND_LAYER, LAYER_0_ADDRESS);
+  BSP_LCD_SelectLayer(LCD_BACKGROUND_LAYER);
   BSP_LCD_Clear(LCD_COLOR_BLACK);
-
-  // 5. Ustawienie czcionki i kolorów
   BSP_LCD_SetBackColor(LCD_COLOR_BLACK);
   BSP_LCD_SetTextColor(LCD_COLOR_WHITE);
 
+  // Konfiguracja warstwy górnej
+  BSP_LCD_LayerDefaultInit(LCD_FOREGROUND_LAYER, LAYER_1_ADDRESS);
+  BSP_LCD_SelectLayer(LCD_FOREGROUND_LAYER);
+  BSP_LCD_Clear(0x00000000); // Przezroczyste tło
+
+  // Włączenie obu warstw
+  BSP_LCD_SetLayerVisible(LCD_BACKGROUND_LAYER, ENABLE);
+  BSP_LCD_SetLayerVisible(LCD_FOREGROUND_LAYER, ENABLE);
+  BSP_LCD_DisplayOn();
+
+  // Żyroskop
   BSP_GYRO_Init();
+
+  //Timer tim2 do klatkażu
+  HAL_TIM_Base_Start_IT(&htim2);
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -142,54 +161,55 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-	BSP_GYRO_GetXYZ(pomiary_zyro);
+      if (DisplayFlag == 1) {
+    	  DisplayFlag = 0;
+	      BSP_GYRO_GetXYZ(pomiary_zyro);
 
-	// Przeliczenie z milistopni na stopnie
-	os_x = pomiary_zyro[0] / 1000;
-	os_y = pomiary_zyro[1] / 1000;
+        // Przeliczenie z milistopni na stopnie
+        os_x = pomiary_zyro[0] / 1000;
+	      os_y = pomiary_zyro[1] / 1000;
 
-	// Wyzerowanie malych wartosci
-	if (os_x > -6.0 && os_x < 6.0) {
-	  os_x = 0;
-	}
-	if (os_y > -6.0 && os_y < 6.0) {
-	  os_y = 0;
-	}
+	      // Wyzerowanie malych wartosci
+        if (os_x > -6.0 && os_x < 6.0) {
+          os_x = 0;
+        }
+        if (os_y > -6.0 && os_y < 6.0) {
+          os_y = 0;
+        }
 
-	// Obliczanie kata wychylenia plytki HAL_Delay(50ms) czyli 1/20 sekundy
-	kat_x = kat_x + (os_x / 20.0);
-	kat_y = kat_y + (os_y / 20.0);
+        // Obliczanie kata wychylenia plytki
+        kat_x = kat_x + (os_x / freq);
+        kat_y = kat_y + (os_y / freq);
 
-	if (kat_y > 5.0 || kat_y < -5.0) {
-		statek_x = statek_x + (kat_y / 7.0);
-	}
-	if (kat_x > 5.0 || kat_x < -5.0) {
-		statek_y = statek_y + (kat_x / 7.0);
-	}
+        if (kat_y > 5.0 || kat_y < -5.0) {
+          statek_x = statek_x + (kat_y / 7.0);
+        }
+        if (kat_x > 5.0 || kat_x < -5.0) {
+          statek_y = statek_y + (kat_x / 7.0);
+        }
 
-	// Wyswietlenie na ekranie
-	sprintf(napis, "zyro X: %.1f    ", os_x);
-	BSP_LCD_DisplayStringAtLine(1, (uint8_t*)napis);
+        if (statek_x < 0.0f) statek_x = 0.0f;
+        if (statek_x > (240 - STATEK_WIDTH)) statek_x = (float)(240 - STATEK_WIDTH);
+        if (statek_y < 0.0f) statek_y = 0.0f;
+        if (statek_y > (320 - STATEK_HEIGHT)) statek_y = (float)(320 - STATEK_HEIGHT);
 
-	sprintf(napis, "zyro Y: %.1f    ", os_y);
-	BSP_LCD_DisplayStringAtLine(2, (uint8_t*)napis);
+        uint16_t new_x = (uint16_t)statek_x;
+        uint16_t new_y = (uint16_t)statek_y;
+        BSP_LCD_SelectLayer(LCD_BACKGROUND_LAYER);
+        sprintf(napis, "Statek X:%3d ", new_x);
+        BSP_LCD_DisplayStringAtLine(1, (uint8_t*)napis);
+        sprintf(napis, "Statek Y:%3d ", new_y);
+        BSP_LCD_DisplayStringAtLine(2, (uint8_t*)napis);
 
-	sprintf(napis, "kat X: %.1f    ", kat_x);
-	BSP_LCD_DisplayStringAtLine(3, (uint8_t*)napis);
-
-	sprintf(napis, "kat Y: %.1f    ", kat_y);
-	BSP_LCD_DisplayStringAtLine(4, (uint8_t*)napis);
-
-	sprintf(napis, "Statek X:%.1f    ", statek_x);
-	BSP_LCD_DisplayStringAtLine(6, (uint8_t*)napis);
-
-	sprintf(napis, "Statek Y:%.1f    ", statek_y);
-	BSP_LCD_DisplayStringAtLine(7, (uint8_t*)napis);
-
-	HAL_Delay(50);
-
+        // 4. Przesunięcie statku na GÓRNEJ warstwie (tylko gdy zmienił współrzędne)
+        if (new_x != old_x || new_y != old_y) {
+            Erase_Statek(old_x, old_y);
+            Draw_Statek(new_x, new_y);
+            old_x = new_x;
+            old_y = new_y;
+        }
+      }
     }
-
   /* USER CODE END 3 */
 }
 
@@ -247,6 +267,37 @@ void SystemClock_Config(void)
 
 /* USER CODE BEGIN 4 */
 
+
+// Funkcja pomocnicza konwertująca RGB888 (3 bajty) na RGB565 (16 bitów)
+
+
+void Draw_Statek(uint16_t startX, uint16_t startY) {
+    uint32_t index = 0;
+    BSP_LCD_SelectLayer(LCD_FOREGROUND_LAYER);
+    for (uint16_t y = 0; y < STATEK_HEIGHT; y++) {
+        for (uint16_t x = 0; x < STATEK_WIDTH; x++) {
+            uint32_t pixel = image_data_Statek[index++];
+
+            // Wyciągamy kanał Alpha (najstarszy bajt) oraz składowe RGB
+            uint8_t alpha = (pixel >> 24) & 0xFF;
+            uint32_t rgb  = pixel & 0x00FFFFFF;
+
+            // Rysujemy piksel tylko wtedy, gdy NIE jest przezroczysty (alpha != 0)
+            // oraz NIE jest czysto czarny (rgb != 0)
+            if (alpha != 0 && rgb != 0) {
+                BSP_LCD_DrawPixel(startX + x, startY + y, pixel);
+            }
+        }
+    }
+}
+void Erase_Statek(uint16_t startX, uint16_t startY) {
+    // Wybieramy górną warstwę i wypełniamy stary obszar statku pełną przezroczystością (Alpha = 0)
+    // BSP_LCD_FillRect używa sprzętowego DMA2D, więc wykonuje się błyskawicznie
+    BSP_LCD_SelectLayer(LCD_FOREGROUND_LAYER);
+    BSP_LCD_SetTextColor(0x00000000);
+    BSP_LCD_FillRect(startX, startY, STATEK_WIDTH, STATEK_HEIGHT);
+}
+
 /* USER CODE END 4 */
 
 /**
@@ -260,7 +311,9 @@ void SystemClock_Config(void)
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
   /* USER CODE BEGIN Callback 0 */
-
+	if (htim->Instance == TIM2) {
+		DisplayFlag = 1;
+	}
   /* USER CODE END Callback 0 */
   if (htim->Instance == TIM6)
   {
