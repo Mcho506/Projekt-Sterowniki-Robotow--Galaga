@@ -21,6 +21,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "obstacle.h"
 #include "stm32f429i_discovery_lcd.h"
 #include "stm32f429i_discovery_sdram.h"
 #include "stm32f429i_discovery_gyroscope.h"
@@ -41,6 +42,7 @@
 #define STATEK_WIDTH  25
 #define STATEK_HEIGHT 30
 #define SCREEN_WIDTH 240
+#define SCREEN_HEIGHT 320
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -95,6 +97,8 @@ int main(void)
   /* USER CODE BEGIN 1 */
 	uint16_t old_x = (uint16_t)statek_x;
 	uint16_t old_y = (uint16_t)statek_y;
+	uint16_t new_x;
+	uint16_t new_y;
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -152,6 +156,10 @@ int main(void)
 
   //Timer tim2 do klatkażu
   HAL_TIM_Base_Start_IT(&htim2);
+  Draw_Statek(old_x, old_y);
+  for (int i = 0; i < MAX_OBSTACLES; i++) {
+    Draw_Obstacle(&Obstacle_list[i]);
+  }
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -167,7 +175,7 @@ int main(void)
 
         // Przeliczenie z milistopni na stopnie
         os_x = pomiary_zyro[0] / 1000;
-	      os_y = pomiary_zyro[1] / 1000;
+	    os_y = pomiary_zyro[1] / 1000;
 
 	      // Wyzerowanie malych wartosci
         if (os_x > -6.0 && os_x < 6.0) {
@@ -181,6 +189,7 @@ int main(void)
         kat_x = kat_x + (os_x / freq);
         kat_y = kat_y + (os_y / freq);
 
+
         if (kat_y > 5.0 || kat_y < -5.0) {
           statek_x = statek_x + (kat_y / 7.0);
         }
@@ -193,8 +202,23 @@ int main(void)
         if (statek_y < 0.0f) statek_y = 0.0f;
         if (statek_y > (320 - STATEK_HEIGHT)) statek_y = (float)(320 - STATEK_HEIGHT);
 
-        uint16_t new_x = (uint16_t)statek_x;
-        uint16_t new_y = (uint16_t)statek_y;
+
+        uint8_t hit_idx = check_collision(statek_x, statek_y, STATEK_WIDTH, STATEK_HEIGHT);
+        if (hit_idx == 1) {
+            // Wariant A: blokada wejścia w obiekt (cofnięcie do poprzedniej pozycji)
+        	new_x = (float)old_x;
+            new_y = (float)old_y;
+
+            // Wariant B: sygnalizacja kontaktu na LCD
+            BSP_LCD_SelectLayer(LCD_BACKGROUND_LAYER);
+            sprintf(napis, "KOLIZJA: %d   ", hit_idx);
+            BSP_LCD_DisplayStringAtLine(3, (uint8_t*)napis);
+        } else {
+            BSP_LCD_SelectLayer(LCD_BACKGROUND_LAYER);
+            BSP_LCD_DisplayStringAtLine(3, (uint8_t*)"BRAK KOLIZJI  ");
+            new_x = (uint16_t)statek_x;
+            new_y = (uint16_t)statek_y;
+        }
         BSP_LCD_SelectLayer(LCD_BACKGROUND_LAYER);
         sprintf(napis, "Statek X:%3d ", new_x);
         BSP_LCD_DisplayStringAtLine(1, (uint8_t*)napis);
@@ -207,6 +231,9 @@ int main(void)
             Draw_Statek(new_x, new_y);
             old_x = new_x;
             old_y = new_y;
+        }
+        for (int i = 0; i < MAX_OBSTACLES; i++) {
+            Draw_Obstacle(&Obstacle_list[i]);
         }
       }
     }
@@ -271,32 +298,6 @@ void SystemClock_Config(void)
 // Funkcja pomocnicza konwertująca RGB888 (3 bajty) na RGB565 (16 bitów)
 
 
-void Draw_Statek(uint16_t startX, uint16_t startY) {
-    uint32_t index = 0;
-    BSP_LCD_SelectLayer(LCD_FOREGROUND_LAYER);
-    for (uint16_t y = 0; y < STATEK_HEIGHT; y++) {
-        for (uint16_t x = 0; x < STATEK_WIDTH; x++) {
-            uint32_t pixel = image_data_Statek[index++];
-
-            // Wyciągamy kanał Alpha (najstarszy bajt) oraz składowe RGB
-            uint8_t alpha = (pixel >> 24) & 0xFF;
-            uint32_t rgb  = pixel & 0x00FFFFFF;
-
-            // Rysujemy piksel tylko wtedy, gdy NIE jest przezroczysty (alpha != 0)
-            // oraz NIE jest czysto czarny (rgb != 0)
-            if (alpha != 0 && rgb != 0) {
-                BSP_LCD_DrawPixel(startX + x, startY + y, pixel);
-            }
-        }
-    }
-}
-void Erase_Statek(uint16_t startX, uint16_t startY) {
-    // Wybieramy górną warstwę i wypełniamy stary obszar statku pełną przezroczystością (Alpha = 0)
-    // BSP_LCD_FillRect używa sprzętowego DMA2D, więc wykonuje się błyskawicznie
-    BSP_LCD_SelectLayer(LCD_FOREGROUND_LAYER);
-    BSP_LCD_SetTextColor(0x00000000);
-    BSP_LCD_FillRect(startX, startY, STATEK_WIDTH, STATEK_HEIGHT);
-}
 
 /* USER CODE END 4 */
 
