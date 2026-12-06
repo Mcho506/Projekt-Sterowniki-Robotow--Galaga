@@ -225,16 +225,20 @@ int main(void)
         sprintf(napis, "Statek Y:%3d ", new_y);
         BSP_LCD_DisplayStringAtLine(2, (uint8_t*)napis);
 
-        // 4. Przesunięcie statku na GÓRNEJ warstwie (tylko gdy zmienił współrzędne)
-        if (new_x != old_x || new_y != old_y) {
-            Erase_Statek(old_x, old_y);
-            Draw_Statek(new_x, new_y);
-            old_x = new_x;
-            old_y = new_y;
-        }
-        for (int i = 0; i < MAX_OBSTACLES; i++) {
-            Draw_Obstacle(&Obstacle_list[i]);
-        }
+        // Przesuniecie przeszkod w dol ekranu
+		for (int i = 0; i < MAX_OBSTACLES; i++) {
+			Erase_Obstacle(&Obstacle_list[i]);
+			Obstacle_list[i].y = Obstacle_list[i].y + 2.0f;
+			Draw_Obstacle(&Obstacle_list[i]);
+		}
+
+		// Przesuniecie statku na gornej warstwie
+		if (new_x != old_x || new_y != old_y) {
+			Erase_Statek(old_x, old_y);
+			old_x = new_x;
+			old_y = new_y;
+		}
+		Draw_Statek(old_x, old_y);
       }
     }
   /* USER CODE END 3 */

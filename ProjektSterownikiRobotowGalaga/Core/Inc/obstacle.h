@@ -144,9 +144,26 @@ void Erase_Statek(uint16_t startX, uint16_t startY)
     }
 
     BSP_LCD_SelectLayer(LCD_FOREGROUND_LAYER);
-    // W BSP_LCD_FillRect(Xpos, Ypos, Width, Height) używa aktualnego koloru warstwy/rysowania
-    // lub w Twoim dotychczasowym wywołaniu z 5. argumentem — dopasuj do swojej biblioteki BSP:
+
     BSP_LCD_SetTextColor(0x00000000);
     BSP_LCD_FillRect(startX, startY, w, h);
 }
+
+void Erase_Obstacle(const Obstacle_type *obs)
+{
+    uint32_t *fb = (uint32_t *)LAYER_1_ADDRESS;
+
+    for (int y = 0; y < OBSTACLE_HEIGHT; y++) {
+        int py = (int)obs->y + y;
+
+        for (int x = 0; x < OBSTACLE_WIDTH; x++) {
+            int px = (int)obs->x + x;
+
+            if (px >= 0 && px < SCREEN_WIDTH && py >= 0 && py < SCREEN_HEIGHT) {
+                fb[py * SCREEN_WIDTH + px] = 0x00000000;
+            }
+        }
+    }
+}
+
 #endif /* INC_OBSTACLE_H_ */
