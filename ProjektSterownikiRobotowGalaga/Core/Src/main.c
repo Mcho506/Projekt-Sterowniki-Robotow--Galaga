@@ -26,6 +26,7 @@
 #include "stm32f429i_discovery_sdram.h"
 #include "stm32f429i_discovery_gyroscope.h"
 #include <stdio.h>
+#include <stdlib.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -58,8 +59,6 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-float freq = 25.0;
-
 int DisplayFlag = 0;
 int LayerSet = 0;
 
@@ -73,6 +72,10 @@ float kat_y = 0;
 
 float statek_x = 120;
 float statek_y = 260;
+
+uint32_t czas_zyro = 0;
+
+int ostatni_tor = -1;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -153,6 +156,8 @@ int main(void)
 
   // Żyroskop
   BSP_GYRO_Init();
+  BSP_GYRO_GetXYZ(pomiary_zyro);
+  srand((int)pomiary_zyro[0] + (int)pomiary_zyro[1]);
 
   //Timer tim2 do klatkażu
   HAL_TIM_Base_Start_IT(&htim2);
@@ -160,6 +165,7 @@ int main(void)
   for (int i = 0; i < MAX_OBSTACLES; i++) {
     Draw_Obstacle(&Obstacle_list[i]);
   }
+  czas_zyro = HAL_GetTick();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -169,32 +175,39 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-      if (DisplayFlag == 1) {
+
+	uint32_t teraz = HAL_GetTick();
+	if (teraz - czas_zyro >= 10) {
+		float dt = (teraz - czas_zyro) / 1000.0f;
+		czas_zyro = teraz;
+
+		BSP_GYRO_GetXYZ(pomiary_zyro);
+		os_x = pomiary_zyro[0] / 1000.0f;
+		os_y = pomiary_zyro[1] / 1000.0f;
+
+		if (os_x > -6.0f && os_x < 6.0f) {
+			os_x = 0;
+		}
+		if (os_y > -6.0f && os_y < 6.0f) {
+			os_y = 0;
+		}
+
+		kat_x = kat_x + (os_x * dt);
+		kat_y = kat_y + (os_y * dt);
+
+		kat_x = kat_x * 0.99f;
+		kat_y = kat_y * 0.99f;
+		}
+
+
+    if (DisplayFlag == 1) {
     	  DisplayFlag = 0;
-	      BSP_GYRO_GetXYZ(pomiary_zyro);
 
-        // Przeliczenie z milistopni na stopnie
-        os_x = pomiary_zyro[0] / 1000;
-	    os_y = pomiary_zyro[1] / 1000;
-
-	      // Wyzerowanie malych wartosci
-        if (os_x > -6.0 && os_x < 6.0) {
-          os_x = 0;
+        if (kat_y > 5.0f || kat_y < -5.0f) {
+          statek_x = statek_x + (kat_y / 5.0f);
         }
-        if (os_y > -6.0 && os_y < 6.0) {
-          os_y = 0;
-        }
-
-        // Obliczanie kata wychylenia plytki
-        kat_x = kat_x + (os_x / freq);
-        kat_y = kat_y + (os_y / freq);
-
-
-        if (kat_y > 5.0 || kat_y < -5.0) {
-          statek_x = statek_x + (kat_y / 7.0);
-        }
-        if (kat_x > 5.0 || kat_x < -5.0) {
-          statek_y = statek_y + (kat_x / 7.0);
+        if (kat_x > 5.0f || kat_x < -5.0f) {
+          statek_y = statek_y + (kat_x / 5.0f);
         }
 
         if (statek_x < 0.0f) statek_x = 0.0f;
@@ -225,10 +238,23 @@ int main(void)
         sprintf(napis, "Statek Y:%3d ", new_y);
         BSP_LCD_DisplayStringAtLine(2, (uint8_t*)napis);
 
+
         // Przesuniecie przeszkod w dol ekranu
 		for (int i = 0; i < MAX_OBSTACLES; i++) {
 			Erase_Obstacle(&Obstacle_list[i]);
 			Obstacle_list[i].y = Obstacle_list[i].y + 2.0f;
+
+			if (Obstacle_list[i].y > SCREEN_HEIGHT) {
+				Obstacle_list[i].y = -OBSTACLE_HEIGHT;
+				int tor = rand() % 6;
+				while (tor == ostatni_tor) {
+					tor = rand() % 6;
+				}
+				ostatni_tor = tor;
+
+				Obstacle_list[i].x = tor * 40;
+			}
+
 			Draw_Obstacle(&Obstacle_list[i]);
 		}
 

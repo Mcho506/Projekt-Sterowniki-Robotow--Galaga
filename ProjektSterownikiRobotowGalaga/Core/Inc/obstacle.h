@@ -54,11 +54,11 @@ typedef struct {
 } Obstacle_type;
 
 Obstacle_type Obstacle_list[MAX_OBSTACLES] = {
-		{.x = 40, .y = 160},
-		{.x = 200, .y = 160},
-		{.x = 80, .y = 200},
-		{.x = 160, .y = 200},
-		{.x = 40, .y = 280},
+		{.x = 20,  .y = -40},
+		{.x = 180, .y = -110},
+		{.x = 90,  .y = -180},
+		{.x = 150, .y = -250},
+		{.x = 50,  .y = -320},
 };
 uint8_t check_collision(float statek_x, float statek_y, float statek_width, float statek_height) {
 	for (int i = 0; i < MAX_OBSTACLES; i++) {
